@@ -41,8 +41,8 @@ User:
 """
 
 class Evaluator:
-    def __init__(self):
-        self.llm = LLM("gpt-4o")
+    def __init__(self, judge_model='glm-4-flash'):
+        self.llm = LLM(judge_model)
         self.system_template = DEFAULT_SYSTEM_TEMPLATE
         
     def llm_eval(self, query, reference_answer, generated_answer):

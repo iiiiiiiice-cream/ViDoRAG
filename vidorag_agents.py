@@ -194,8 +194,9 @@ class ViDoRAG_Agents:
                 return None
 
 if __name__ == '__main__':
+    import os
     from llms.llm import LLM
-    vlm = LLM('qwen-vl-max')
+    vlm = LLM(os.getenv('LLM_TEST_MODEL', 'glm-4v-flash'))
     agent = ViDoRAG_Agents(vlm)
     re=agent.run_agent(query='Who is Tim?', images_path=['./data/ExampleDataset/img/00a76e3a9a36255616e2dc14a6eb5dde598b321f_1.jpg','./data/ExampleDataset/img/00a76e3a9a36255616e2dc14a6eb5dde598b321f_2.jpg','./data/ExampleDataset/img/00a76e3a9a36255616e2dc14a6eb5dde598b321f_3.jpg','./data/ExampleDataset/img/00a76e3a9a36255616e2dc14a6eb5dde598b321f_4.jpg'])
     print(re)

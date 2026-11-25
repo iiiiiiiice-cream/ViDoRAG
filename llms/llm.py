@@ -9,7 +9,7 @@ import os
 
 def _encode_image(image_path):
     if isinstance(image_path,Image.Image):
-        buffered = io.BytesIO()
+        buffered = BytesIO()
         image_path.save(buffered, format="JPEG")
         img_data = buffered.getvalue()
         base64_encoded = base64.b64encode(img_data).decode("utf-8")
@@ -66,21 +66,73 @@ class Qwen_VL_2_5:
         return output_text[0]
     
         
+class DashScope_VLM:
+    def __init__(self, model_name):
+        import dashscope
+        self.dashscope = dashscope
+        self.model_name = model_name
+
+    def generate(self, query, images):
+        content = [{'type': 'text', 'text': query}]
+        for img in images or []:
+            content.append({'type': 'image', 'image': f'data:image/jpeg;base64,{_encode_image(img)}'})
+        response = self.dashscope.MultiModalConversation.call(
+            model=self.model_name,
+            messages=[{'role': 'user', 'content': content}],
+        )
+        if response.status_code != 200:
+            raise RuntimeError(f'DashScope API error {response.status_code}: {response.code} {response.message}')
+        return ''.join(
+            item['text']
+            for item in response.output.choices[0].message.content
+            if 'text' in item
+        )
+
+class OpenAICompatVLM:
+    def __init__(self, model_name):
+        from openai import OpenAI
+        base_url = os.getenv('LLM_API_BASE', 'https://open.bigmodel.cn/api/paas/v4')
+        api_key = (os.getenv('LLM_API_KEY')
+                   or os.getenv('ZHIPUAI_API_KEY')
+                   or os.getenv('ANTHROPIC_AUTH_TOKEN'))
+        if not api_key:
+            raise RuntimeError('Set LLM_API_KEY / ZHIPUAI_API_KEY env var')
+        self.client = OpenAI(base_url=base_url, api_key=api_key)
+        self.model_name = model_name
+
+    def generate(self, query, images):
+        content = [{'type': 'text', 'text': query}]
+        for img in images or []:
+            content.append({'type': 'image_url', 'image_url': {'url': f'data:image/jpeg;base64,{_encode_image(img)}'}})
+        resp = self.client.chat.completions.create(
+            model=self.model_name,
+            messages=[{'role': 'user', 'content': content}],
+        )
+        return resp.choices[0].message.content
+
 class LLM:
     def __init__(self,model_name):
         self.model_name =model_name
         if 'Qwen2.5-VL' in self.model_name:
             self.model = Qwen_VL_2_5(model_name)
+        elif model_name.startswith('glm'):
+            self.model = OpenAICompatVLM(model_name)
+        elif model_name.startswith('qwen'):
+            self.model = DashScope_VLM(model_name)
         elif model_name.startswith('gpt'):
             from openai import OpenAI
             self.model = OpenAI()
-            
+
     def generate(self,**kwargs):
         query = kwargs.get('query','')
         image = kwargs.get('image','')
         model_name = kwargs.get('model_name','')
 
         if 'Qwen2.5-VL' in self.model_name:
+            return self.model.generate(query,image)
+        elif self.model_name.startswith('glm'):
+            return self.model.generate(query,image)
+        elif self.model_name.startswith('qwen'):
             return self.model.generate(query,image)
         elif self.model_name.startswith('gpt'):
             content = [{
@@ -107,6 +159,6 @@ class LLM:
             return completion.choices[0].message.content
 
 if __name__ == '__main__':
-    llm = LLM('gpt-4o')
-    response = llm.generate(query='describe in 3 words',image=['image_path'])
+    llm = LLM(os.getenv('LLM_TEST_MODEL', 'glm-4v-flash'))
+    response = llm.generate(query='describe in 3 words',image=['./data/ExampleDataset/img/00a76e3a9a36255616e2dc14a6eb5dde598b321f_1.jpg'])
     print(response)

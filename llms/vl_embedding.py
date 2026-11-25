@@ -1,4 +1,5 @@
 import asyncio
+import os
 from typing import Any, List, Optional, Union
 
 import torch
@@ -97,6 +98,13 @@ class VL_Embedding(MultiModalEmbedding):
                 torch_dtype=torch.bfloat16,
                 device_map="cuda",  # or "mps" if on Apple Silicon
             ).eval()
+            if os.path.isfile(os.path.join(model, "adapter_config.json")):
+                # transformers' native PEFT integration auto-loads the adapter when
+                # adapter_config.json sits next to the base weights; only fold it in
+                from peft import PeftModel
+                if isinstance(self.embed_model, PeftModel):
+                    self.embed_model = self.embed_model.merge_and_unload()
+                self.embed_model = self.embed_model.eval()
             self.processor = ColQwen2Processor.from_pretrained(model)
         elif "vidore" in model and "pali" in model:
             self.embed_model = ColPali.from_pretrained(
