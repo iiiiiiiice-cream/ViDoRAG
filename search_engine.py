@@ -98,7 +98,7 @@ class SearchEngine:
             else:
                 self.vector_embed_model = VL_Embedding(model=embed_model_name, mode='text')
         else:
-            self.vector_embed_model = HuggingFaceEmbedding(model_name=self.embed_model_name, embed_batch_size=10, max_length=512, trust_remote_code=True, device='cuda')
+            self.vector_embed_model = HuggingFaceEmbedding(model_name=self.embed_model_name, embed_batch_size=10, max_length=512, trust_remote_code=True, device=os.getenv('HF_EMBED_DEVICE', 'cuda'))
         self.recall_num = 100
         self.query_engine = self.load_query_engine()
         self.output_dir = os.path.join(self.dataset_dir, 'search_output')
@@ -147,7 +147,12 @@ class SearchEngine:
         print('Loading nodes...')
         self.nodes = self.load_nodes()
         if self.vl_ret and 'vidore' in self.embed_model_name:
-            self.embedding_img = [torch.tensor(node.embedding).view(-1,128).bfloat16() for node in self.nodes]
+            # convert to tensors incrementally and free the python lists to cap RAM peak
+            self.embedding_img = []
+            for node in self.nodes:
+                t = torch.tensor(node.embedding).view(-1, 128).bfloat16()
+                self.embedding_img.append(t)
+                node.embedding = None
             self.embedding_img = [tensor.to(self.vector_embed_model.embed_model.device) for tensor in self.embedding_img]
         else:
             retriever = self.load_retriever_embed(self.nodes)

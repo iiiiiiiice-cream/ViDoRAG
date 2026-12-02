@@ -65,7 +65,8 @@ class MMRAG:
             self.search_engine.gmm_candidate_length = True
             self.output_file_name = f'vidorag_{generate_vlm}.jsonl'
         
-        self.output_file_path = os.path.join(self.results_dir, self.output_file_name.replace("/","-"))
+        safe_name = self.output_file_name.replace("/", "-").replace("\\", "-").replace(":", "-")
+        self.output_file_path = os.path.join(self.results_dir, safe_name)
 
     def retrieval_infer(self,sample):
         query = sample['query']
