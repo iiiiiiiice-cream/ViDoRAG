@@ -179,6 +179,15 @@ python eval.py \
 ```
 
 
+## 🧪 Engineering branch: rank-aware fusion (new)
+
+This fork's `engineering` branch adds a `fusion` switch to `HybridSearchEngine`
+(rrf / weighted / union) and evaluates it on the **full ViDoSeek benchmark**
+(292 docs, 5,385 pages, 1,142 queries). Highlights: Recall@1 of the hybrid
+retriever improves from 9.2% (paper's GMM-union) to **70.3%** with weighted
+fusion (α=0.7), which also exceeds the best single channel on every metric.
+Full experiment log: [docs/experiments.md](docs/experiments.md).
+
 ## 📝 Citation
 
 ```bigquery
