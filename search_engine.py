@@ -221,7 +221,7 @@ class SearchEngine:
             json.dump(results, json_file, indent=2, ensure_ascii=False)
 
 class HybridSearchEngine:
-    
+
     def __init__(self,
                  dataset,
                  node_dir_prefix_vl = None,
@@ -229,7 +229,11 @@ class HybridSearchEngine:
                  embed_model_name_vl = 'vidore/colqwen2-v1.0',
                  embed_model_name_text = 'BAAI/bge-m3',
                  topk=10,
-                 gmm=False):
+                 gmm=False,
+                 fusion='union',
+                 fusion_alpha=0.5,
+                 rrf_k=60,
+                 rrf_input=20):
         self.dataset = dataset
         self.dataset_dir = os.path.join('./data', dataset)
         self.img_dir = os.path.join(self.dataset_dir, 'img')
@@ -238,8 +242,74 @@ class HybridSearchEngine:
         self.engine_text = SearchEngine(dataset,node_dir_prefix=node_dir_prefix_text,embed_model_name=embed_model_name_text)
         self.topk = topk
         self.gmm = gmm
+        # fusion: 'union' (paper default) | 'rrf' | 'weighted'
+        self.fusion = fusion
+        self.fusion_alpha = fusion_alpha
+        self.rrf_k = rrf_k
+        self.rrf_input = rrf_input
+
+    @staticmethod
+    def _doc_page_key(node, is_vl):
+        if is_vl:
+            path = node.node.image_path
+        else:
+            path = node.node.metadata['filename']
+        return '.'.join(os.path.basename(path).split('.')[:-1])  # "{doc_hash}_{page}"
+
+    def _build_nodes_from_keys(self, ordered_keys):
+        recall_result = []
+        for key in ordered_keys:
+            doc = '_'.join(key.split('_')[:-1])
+            page = key.split('_')[-1]
+            with open(os.path.join(self.ppocr_dir, f'{key}.node'), 'r') as f:
+                text = json.load(f)
+            text = ' '.join([item['text'] for item in text])
+            file_path = os.path.join(self.img_dir, f'{key}.jpg')
+            recall_result.append(NodeWithScore(
+                node=ImageNode(image_path=file_path, text=text, metadata=dict(file_name=file_path)),
+                score=None))
+        return nodes2dict(recall_result)
+
+    def _rank_fusion_search(self, query):
+        self.engine_vl.return_raw = True
+        self.engine_text.return_raw = True
+        result_vl = self.engine_vl.search(query)
+        result_text = self.engine_text.search(query)
+
+        def keys_and_scores(nodes):
+            return [(self._doc_page_key(n, True), n.score) for n in nodes]
+
+        def keys_and_scores_text(nodes):
+            return [(self._doc_page_key(n, False), n.score) for n in nodes]
+
+        vl_list = keys_and_scores(result_vl[:self.rrf_input])
+        text_list = keys_and_scores_text(result_text[:self.rrf_input])
+
+        from collections import defaultdict
+        agg = defaultdict(lambda: [0.0, 0.0])  # [rrf, weighted]
+        if self.fusion == 'rrf':
+            for lst in (vl_list, text_list):
+                for rank, (key, _) in enumerate(lst):
+                    agg[key][0] += 1.0 / (self.rrf_k + rank + 1)
+        elif self.fusion == 'weighted':
+            def minmaxnorm(pairs):
+                vals = [s for _, s in pairs]
+                lo, hi = min(vals), max(vals)
+                span = (hi - lo) or 1.0
+                return [(k, (s - lo) / span) for k, s in pairs]
+            vl_norm = dict(minmaxnorm(vl_list))
+            text_norm = dict(minmaxnorm(text_list))
+            a = self.fusion_alpha
+            for k in set(vl_norm) | set(text_norm):
+                agg[k][0] = a * vl_norm.get(k, 0.0) + (1 - a) * text_norm.get(k, 0.0)
+
+        ranked = sorted(agg.items(), key=lambda x: -x[1][0])
+        ordered_keys = [k for k, _ in ranked[:self.topk]]
+        return self._build_nodes_from_keys(ordered_keys)
     
     def search(self,query):
+        if self.fusion in ('rrf', 'weighted'):
+            return self._rank_fusion_search(query)
         union_result = False
         if union_result:
             if self.gmm:

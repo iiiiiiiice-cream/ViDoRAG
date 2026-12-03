@@ -25,7 +25,9 @@ class MMRAG:
                 embed_model_name_vl=None, # openbmb/VisRAG-Ret vidore/colqwen2-v1.0
                 embed_model_name_text=None, # nvidia/NV-Embed-v2 BAAI/bge-m3
                 workers_num = 1,
-                topk=10):
+                topk=10,
+                fusion='rrf',
+                fusion_alpha=0.5):
         self.experiment_type = experiment_type
         self.workers_num = workers_num
         self.top_k = topk
@@ -44,7 +46,9 @@ class MMRAG:
             self.search_engine = HybridSearchEngine(self.dataset,
                                                     embed_model_name_vl=embed_model_name_vl,
                                                     embed_model_name_text=embed_model_name_text,
-                                                    topk=topk)
+                                                    topk=topk,
+                                                    fusion=fusion,
+                                                    fusion_alpha=fusion_alpha)
         else:
             self.search_engine = SearchEngine(self.dataset, embed_model_name=embed_model_name)
 
@@ -57,6 +61,10 @@ class MMRAG:
             self.eval_func = self.retrieval_infer
             self.search_engine.gmm = True
             self.output_file_name = f'dynamic_hybird_retrieval_{embed_model_name_vl}_{embed_model_name_text}.jsonl'
+        # rank-aware fusion retrieval (rrf / weighted)
+        elif experiment_type == 'fusion_retrieval_infer':
+            self.eval_func = self.retrieval_infer
+            self.output_file_name = f'fusion_{fusion}_a{fusion_alpha}_{embed_model_name_vl}_{embed_model_name_text}.jsonl'
         # vidorag
         elif experiment_type == 'vidorag':
             self.agents = ViDoRAG_Agents(self.vlm)
@@ -173,6 +181,8 @@ def arg_parse():
     parser.add_argument("--embed_model_name_vl", type=str, default=None, help="The name of embedding model for vl")
     parser.add_argument("--embed_model_name_text", type=str, default=None, help="The name of embedding model for text")
     parser.add_argument("--generate_vlm", type=str, default='qwen-vl-max', help="The name of VLM model")
+    parser.add_argument("--fusion", type=str, default='rrf', help="Fusion strategy for hybrid retrieval: rrf/weighted/union")
+    parser.add_argument("--fusion_alpha", type=float, default=0.5, help="Weight for the visual path in weighted fusion")
     args = parser.parse_args()
     return args
 
@@ -187,7 +197,9 @@ if __name__ == "__main__":
         topk=args.topk,
         embed_model_name_vl=args.embed_model_name_vl,
         embed_model_name_text=args.embed_model_name_text,
-        generate_vlm=args.generate_vlm
+        generate_vlm=args.generate_vlm,
+        fusion=args.fusion,
+        fusion_alpha=args.fusion_alpha
     )
     mmrag.eval_dataset()
     mmrag.eval_overall()
